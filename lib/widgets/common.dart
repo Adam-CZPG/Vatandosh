@@ -106,6 +106,69 @@ class AvatarPlaceholder extends StatelessWidget {
   }
 }
 
+/// Ekran pastida qisqa xabar.
+void showSnack(BuildContext context, String text) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// "Ha / Yo'q" so'rovi.
+Future<bool> confirm(BuildContext context, String question) async {
+  final res = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      content: Text(question),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Yo\'q')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ha')),
+      ],
+    ),
+  );
+  return res ?? false;
+}
+
+/// Ro'yxat bo'sh bo'lganda ko'rsatiladigan matn.
+class EmptyView extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const EmptyView({super.key, required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    // ListView: RefreshIndicator bo'sh holatda ham ishlashi uchun.
+    return ListView(
+      padding: const EdgeInsets.all(40),
+      children: [
+        const SizedBox(height: 60),
+        Icon(icon, size: 48, color: AppColors.textSubtle),
+        const SizedBox(height: 12),
+        Text(text, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, height: 1.5)),
+      ],
+    );
+  }
+}
+
+/// Xatolik va "Qayta urinish" tugmasi.
+class ErrorView extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const ErrorView({super.key, required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(40),
+      children: [
+        const SizedBox(height: 60),
+        const Icon(Icons.cloud_off, size: 48, color: AppColors.textSubtle),
+        const SizedBox(height: 12),
+        Text(message, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted)),
+        const SizedBox(height: 16),
+        Center(child: TextButton(onPressed: onRetry, child: const Text('Qayta urinish'))),
+      ],
+    );
+  }
+}
+
 /// "Tasdiqlangan vatandosh" belgisi.
 class VerifiedMark extends StatelessWidget {
   final double size;
