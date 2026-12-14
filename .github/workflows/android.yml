@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -41,6 +41,13 @@ jobs:
           if [ ! -d android ]; then
             flutter create --platforms=android --org uz.vatandoshlar --project-name vatandosh .
           fi
+          # Release versiyada internetga ruxsat va ilova nomi
+          M=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android.permission.INTERNET' "$M"; then
+            sed -i 's#<manifest xmlns:android="http://schemas.android.com/apk/res/android">#&\n    <uses-permission android:name="android.permission.INTERNET"/>#' "$M"
+          fi
+          sed -i 's#android:label="vatandosh"#android:label="Vatandosh"#' "$M"
+          grep -q 'android.permission.INTERNET' "$M" || { echo "INTERNET ruxsati qo'shilmadi"; exit 1; }
 
       - name: Kutubxonalar
         run: flutter pub get
@@ -54,11 +61,21 @@ jobs:
       # Eslatma: hozircha release fayllar test (debug) kaliti bilan imzolanadi.
       # Google Play'ga yuklashdan oldin upload kaliti GitHub Secrets orqali ulanadi.
 
+      - name: Server sozlamalari
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning::SUPABASE_URL yoki SUPABASE_ANON_KEY o'zgaruvchisi yo'q — ilova serverga ulanmagan holda yig'iladi."
+          fi
+          echo "DEFINES=--dart-define=SUPABASE_URL=$SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" >> "$GITHUB_ENV"
+
       - name: APK yig'ish
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: flutter build apk --release --build-number=${{ github.run_number }} $DEFINES
 
       - name: AAB yig'ish (Google Play uchun)
-        run: flutter build appbundle --release --build-number=${{ github.run_number }}
+        run: flutter build appbundle --release --build-number=${{ github.run_number }} $DEFINES
 
       - name: Fayllarni nomlash
         run: |

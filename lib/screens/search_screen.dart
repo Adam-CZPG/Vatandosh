@@ -1,11 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import '../data/mock_data.dart';
+import '../data/models.dart';
+import '../data/repo.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'profile_screen.dart';
 
-/// 4-ekran: mutaxassislar qidiruvi (soha, ko'nikma, ism, mamlakat bo'yicha).
+/// Mutaxassislar qidiruvi: ism, kasb, mamlakat, shahar, viloyat bo'yicha.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -16,61 +19,91 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   String _query = '';
   bool _mentorsOnly = false;
+  Timer? _debounce;
+  late Future<List<Profile>> _future = Repo.searchProfiles('');
 
-  List<Member> get _results {
-    final q = _query.trim().toLowerCase();
-    return members.where((m) {
-      if (_mentorsOnly && !m.badges.any((b) => b.toLowerCase().contains('mentor'))) {
-        return false;
-      }
-      if (q.isEmpty) return true;
-      final haystack = [m.name, m.headline, m.location, m.origin, ...m.skills]
-          .join(' ')
-          .toLowerCase();
-      return haystack.contains(q);
-    }).toList();
+  void _search() {
+    setState(() => _future = Repo.searchProfiles(_query, mentorsOnly: _mentorsOnly));
+  }
+
+  void _onChanged(String v) {
+    _query = v;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), _search);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _results;
     return Scaffold(
       appBar: AppBar(title: const Text('Mutaxassislar')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Column(
         children: [
-          TextField(
-            onChanged: (v) => setState(() => _query = v),
-            decoration: InputDecoration(
-              hintText: 'Soha, ko\'nikma yoki ism',
-              prefixIcon: const Icon(Icons.search),
-              filled: true,
-              fillColor: AppColors.surface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: TextField(
+              onChanged: _onChanged,
+              decoration: InputDecoration(
+                hintText: 'Ism, kasb, mamlakat yoki shahar',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: AppColors.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilterChip(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FilterChip(
                 label: const Text('Mentorlikka tayyor'),
                 selected: _mentorsOnly,
-                onSelected: (v) => setState(() => _mentorsOnly = v),
+                onSelected: (v) {
+                  _mentorsOnly = v;
+                  _search();
+                },
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 12),
-          Text('${results.length} ta natija',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
-          const SizedBox(height: 8),
-          for (final m in results) ...[
-            _MemberCard(member: m),
-            const SizedBox(height: 10),
-          ],
+          Expanded(
+            child: FutureBuilder<List<Profile>>(
+              future: _future,
+              builder: (context, snap) {
+                if (snap.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snap.hasError) {
+                  return ErrorView(message: friendlyError(snap.error!), onRetry: _search);
+                }
+                final list = snap.data!;
+                if (list.isEmpty) {
+                  return const EmptyView(icon: Icons.person_search, text: 'Hech kim topilmadi.');
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: list.length + 1,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) {
+                    if (i == 0) {
+                      return Text('${list.length} ta natija',
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted));
+                    }
+                    return _MemberCard(profile: list[i - 1]);
+                  },
+                );
+              },
+            ),
+          ),
         ],
       ),
     );
@@ -78,19 +111,19 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 class _MemberCard extends StatelessWidget {
-  final Member member;
-  const _MemberCard({required this.member});
+  final Profile profile;
+  const _MemberCard({required this.profile});
 
   @override
   Widget build(BuildContext context) {
+    final p = profile;
     return Material(
       color: AppColors.surface,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => ProfileScreen(member: member)),
-        ),
+        onTap: () => Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => ProfileScreen(profileId: p.id))),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -104,23 +137,21 @@ class _MemberCard extends StatelessWidget {
                   children: [
                     Row(children: [
                       Flexible(
-                        child: Text(member.name,
+                        child: Text(p.displayName,
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                       ),
-                      if (member.verified) ...[
+                      if (p.isVerified) ...[
                         const SizedBox(width: 4),
                         const VerifiedMark(size: 16),
                       ],
                     ]),
-                    const SizedBox(height: 2),
-                    Text('${member.headline} · ${member.location}',
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF33444E))),
-                    const SizedBox(height: 2),
-                    Text('${member.years} yil tajriba · ${member.skills.take(2).join(', ')}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSubtle)),
-                    if (member.badges.isNotEmpty) ...[
+                    if (p.headline.isNotEmpty)
+                      Text(p.headline, style: const TextStyle(fontSize: 13, color: Color(0xFF33444E))),
+                    if (p.location.isNotEmpty)
+                      Text(p.location, style: const TextStyle(fontSize: 12, color: AppColors.textSubtle)),
+                    if (p.badges.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Pill.badge(member.badges.first),
+                      Pill.badge(p.badges.first),
                     ],
                   ],
                 ),
